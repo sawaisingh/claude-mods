@@ -2,6 +2,8 @@
 
 Mods for [Claude Code](https://claude.com/claude-code) and the Claude desktop app: small add-ons that change how Claude looks or behaves. Each folder in this repository is one mod, and the repository is a Claude Code plugin marketplace, so every mod installs with one line.
 
+![The branches mod: a reply's branches listed in the panel beside the chat](branches/docs/reply-branches.png)
+
 ## Mods
 
 | Mod | What it does |

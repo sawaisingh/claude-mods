@@ -478,21 +478,22 @@ export const register: Register = on => {
 
         {branch.turns.map((turn, i) =>
           turn.role === 'user' ? (
-            <Box key={`turn-${i}`} flexDirection="column" gap="xs">
-              <Text bold>You</Text>
-              <Text>{turn.text}</Text>
+            // Your messages: right-aligned bubbles, as in the main chat.
+            <Box key={`turn-${i}`} justifyContent="flex-end" marginLeft="lg">
+              <Box backgroundColor="promptBorder" paddingX="md" paddingY="sm">
+                <Text>{turn.text}</Text>
+              </Box>
             </Box>
           ) : (
-            <Box key={`turn-${i}`} flexDirection="column" gap="xs">
-              <Text bold>Claude</Text>
+            // Claude's replies: left-aligned, no bubble, as in the main chat.
+            <Box key={`turn-${i}`} flexDirection="column">
               <Markdown key={`md-${i}`} text={turn.text} />
             </Box>
           ),
         )}
 
         {v.isBusy && (
-          <Box flexDirection="column" gap="xs">
-            <Text bold>Claude</Text>
+          <Box flexDirection="column">
             {v.streaming ? (
               <Markdown key="streaming" text={v.streaming} />
             ) : (

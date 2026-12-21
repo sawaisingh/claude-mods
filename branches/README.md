@@ -2,6 +2,8 @@
 
 Start a side conversation from any of Claude's replies, in a panel beside the chat. Ask "what if…?" or dig into a detail without derailing the main conversation, then bring back a short summary when you're done.
 
+![A reply's branches listed in the panel, with New branch](docs/reply-branches.png)
+
 ## What it does
 
 - **⎇ under each reply.** Every reply from Claude gets a small ⎇. Click it to start a branch from that point.
@@ -10,6 +12,8 @@ Start a side conversation from any of Claude's replies, in a panel beside the ch
 - **Send a summary back.** **Send summary to main chat** writes a few sentences about what you asked in the branch and what came out of it, and puts them in your message box as a draft. Nothing is sent until you send it.
 - **Saved.** Branches are kept per chat and are still there after a restart.
 - **All branches at once.** `/branches` opens the panel with every branch in the chat.
+
+![Under each reply: ⎇ to start a branch, or ⎇ 2 once a reply has branches](docs/branch-pill.png)
 
 ## Install
 
@@ -50,6 +54,7 @@ branches/
 ├── hooks/hooks.json             points at the module
 ├── hooks/register.tsx           the mod
 ├── types/index.d.ts             the state it keeps
+├── docs/                       screenshots
 └── tests/branches.test.tsx      its tests
 ```
 
