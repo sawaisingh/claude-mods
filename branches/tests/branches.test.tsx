@@ -83,8 +83,12 @@ test("a saved branch: badge, its turns, tokens, and send to the message box", as
 
   // The reply's row gets a Branch button and a badge for the saved branch.
   const row = await $.ui.mount({ ...REPLY_ROW, surface: 'desktop' })
-  expect((await row.find({ key: 'branches-new' }))?.text).toBe('⎇')
-  expect((await row.find({ key: 'branches-open' }))?.text).toBe('①')
+  // A reply with branches shows one pill with the count; one without, the icon alone.
+  expect(await row.find({ key: 'branches-new' })).toBeUndefined()
+  expect((await row.find({ key: 'branches-open' }))?.text).toBe('⎇ 1')
+  const bare = await $.ui.mount({ ...REPLY_ROW, requestId: 'msg_other-t0', surface: 'desktop' })
+  expect((await bare.find({ key: 'branches-new' }))?.text).toBe('⎇')
+  await bare.unmount()
 
   // From the chat, an open pane is closed and opened afresh, so it shows even
   // where the app's side panel was hidden.
@@ -92,7 +96,9 @@ test("a saved branch: badge, its turns, tokens, and send to the message box", as
   expect(paneCalls).toEqual(['close', 'open'])
 
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  // The badge's press above opened the branch.
+  // The pill opens this reply's branches, with New branch; then one is opened.
+  expect(await pane.find({ key: 'new-branch' })).toBeDefined()
+  await pane.press({ key: 'open-b1' })
   expect(await pane.find({ type: 'Text', text: /Branched after Claude's reply/ })).toBeDefined()
 
   expect((await pane.find({ type: 'Markdown', text: /shorter/ }))?.text).toBe('Because it is shorter.')
@@ -103,7 +109,7 @@ test("a saved branch: badge, its turns, tokens, and send to the message box", as
     expect(await other.find({ text: /Because it is shorter/ })).toBeDefined()
     await other.unmount()
     const otherRow = await $.ui.mount({ ...REPLY_ROW, surface })
-    expect((await otherRow.find({ key: 'branches-open' }))?.text).toBe('①')
+    expect((await otherRow.find({ key: 'branches-open' }))?.text).toBe('⎇ 1')
     await otherRow.unmount()
   }
 

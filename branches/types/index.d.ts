@@ -19,6 +19,8 @@ export type View = {
   openId: string | null
   isBusy: boolean
   isSummarizing: boolean
+  /** The reply whose branches the list shows; null for every branch. */
+  rowFilter: string | null
   streaming: string
   error: string | null
 }

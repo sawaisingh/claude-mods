@@ -15,6 +15,7 @@ const EMPTY_VIEW: View = {
   openId: null,
   isBusy: false,
   isSummarizing: false,
+  rowFilter: null,
   streaming: '',
   error: null,
 }
@@ -22,7 +23,7 @@ const EMPTY_VIEW: View = {
 // Change a shape tag when that value's fields change: it declines what an
 // earlier version stored.
 const list = atom({ plugin: 'branches', key: 'list' } as const, [] as Branch[], { shape: 'list-1' })
-const view = atom({ plugin: 'branches', key: 'view' } as const, EMPTY_VIEW, { shape: 'view-3' })
+const view = atom({ plugin: 'branches', key: 'view' } as const, EMPTY_VIEW, { shape: 'view-4' })
 
 // The running branch call, so Stop can cut it. Module memory: a reload drops it.
 let stop: AbortController | null = null
@@ -78,20 +79,37 @@ async function startBranch(
     return
   }
 
+  await addBranch($, { rowId, anchorId, anchorRole: role, anchorText: snippet(text, 200) })
+}
+
+type Anchor = Pick<Branch, 'rowId' | 'anchorId' | 'anchorRole' | 'anchorText'>
+
+async function addBranch($: EngineInterface, anchor: Anchor) {
   const branch: Branch = {
     id: `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-    rowId,
-    anchorId,
-    anchorRole: role,
-    anchorText: snippet(text, 200),
+    ...anchor,
     turns: [],
     tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     createdAt: Date.now(),
   }
   await update($, list, all => [...all, branch])
-  await update($, view, () => ({ ...EMPTY_VIEW, openId: branch.id }))
+  await update($, view, v => ({ ...EMPTY_VIEW, openId: branch.id, rowFilter: v.rowFilter }))
   await save($)
   await showPane($, 'Branch')
+}
+
+/** A new branch from the same reply as an existing one: its anchor is known. */
+async function branchAgain($: EngineInterface, rowId: string) {
+  const from = (await read($, list)).find(b => b.rowId === rowId)
+  if (!from) return
+  const { anchorId, anchorRole, anchorText } = from
+  await addBranch($, { rowId, anchorId, anchorRole, anchorText })
+}
+
+/** The panel listing one reply's branches, from that reply's control. */
+async function openReply($: EngineInterface, rowId: string) {
+  await update($, view, () => ({ ...EMPTY_VIEW, rowFilter: rowId }))
+  await showPane($, 'Branches')
 }
 
 /**
@@ -105,9 +123,15 @@ async function showPane($: EngineInterface, title: string) {
   await $.ui.open({ id: PANE, title, focus: true })
 }
 
+/** Every branch in the chat, with no reply filter. */
+async function openAll($: EngineInterface) {
+  await update($, view, () => ({ ...EMPTY_VIEW }))
+  await $.ui.open({ id: PANE, title: 'Branches' })
+}
+
 /** `reveal`: the press came from the chat, so bring the panel into view. */
 async function openBranch($: EngineInterface, id: string | null, reveal = false) {
-  await update($, view, () => ({ ...EMPTY_VIEW, openId: id }))
+  await update($, view, v => ({ ...EMPTY_VIEW, openId: id, rowFilter: v.rowFilter }))
   const title = id ? 'Branch' : 'Branches'
   if (reveal) await showPane($, title)
   else await $.ui.open({ id: PANE, title })
@@ -250,7 +274,6 @@ async function rowControls(
   const rowId = e.requestId
   const text = e.props.text
   const mine = (await read($, list)).filter(b => b.rowId === rowId)
-  const latest = mine.at(-1)
 
   // Under your message (drawn on the right) the controls sit right; under
   // Claude's reply (drawn on the left) they sit left.
@@ -260,33 +283,26 @@ async function rowControls(
       marginTop="xs"
       justifyContent={role === 'user' ? 'flex-end' : 'flex-start'}
     >
-      <Button
-        key="branches-new"
-        plain
-        dimColor
-        label="⎇"
-        onPress={() => startBranch($, rowId, role, text)}
-      />
-      {latest && (
-        // The count as an orange circled number; pressing it opens the latest branch.
-        <Button key="branches-open" plain onPress={() => openBranch($, latest.id, true)}>
-          {mine.length <= 20 ? (
-            <Text color="claude" bold>
-              {circled(mine.length)}
-            </Text>
-          ) : (
-            <Text backgroundColor="claude" color="inverseText" bold>
-              {` ${mine.length} `}
-            </Text>
-          )}
-        </Button>
+      {mine.length === 0 ? (
+        <Button
+          key="branches-new"
+          plain
+          dimColor
+          label="⎇"
+          onPress={() => startBranch($, rowId, role, text)}
+        />
+      ) : (
+        // One pill: the reply's branches, and New branch, in the panel.
+        <Button
+          key="branches-open"
+          variant="secondary"
+          label={`⎇ ${mine.length}`}
+          onPress={() => openReply($, rowId)}
+        />
       )}
     </Box>
   )
 }
-
-/** ① to ⑳: a count drawn as one round character. */
-const circled = (n: number) => String.fromCodePoint(0x2460 + n - 1)
 
 function ago(at: number) {
   const minutes = Math.round((Date.now() - at) / 60000)
@@ -313,7 +329,8 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'branches' }, async $ => {
-    await openBranch($, null, true)
+    await update($, view, () => ({ ...EMPTY_VIEW }))
+    await showPane($, 'Branches')
     return { text: 'Branches panel opened.' }
   })
 
@@ -342,17 +359,34 @@ export const register: Register = on => {
     }
 
     if (!branch) {
+      const forReply = v.rowFilter ? all.filter(b => b.rowId === v.rowFilter) : []
+      const isReply = forReply.length > 0
+      const shown = isReply ? forReply : all
+      const rowId = v.rowFilter
       return (
         <Box flexDirection="column" gap="md">
-          {all.length === 0 && (
-            <Text dimColor>No branches yet. Press Branch under any message to start one.</Text>
+          {isReply && rowId && (
+            <Box gap="sm" justifyContent="space-between">
+              <Button key="all" label="All branches" onPress={() => openAll($)} />
+              <Button
+                key="new-branch"
+                variant="primary"
+                label="⎇ New branch"
+                onPress={() => branchAgain($, rowId)}
+              />
+            </Box>
           )}
-          {all.length > 0 && (
+          {shown.length === 0 && (
+            <Text dimColor>No branches yet. Press ⎇ under any of Claude's replies to start one.</Text>
+          )}
+          {shown.length > 0 && (
             <Text dimColor size="caption">
-              {all.length === 1 ? '1 branch' : `${all.length} branches`} in this chat · newest first
+              {isReply
+                ? `${shown.length === 1 ? '1 branch' : `${shown.length} branches`} from this reply · newest first`
+                : `${shown.length === 1 ? '1 branch' : `${shown.length} branches`} in this chat · newest first`}
             </Text>
           )}
-          {all
+          {shown
             .slice()
             .reverse()
             .map(b => {
@@ -416,7 +450,11 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap="md">
         <Box gap="sm" justifyContent="space-between">
-          <Button key="back" label="All branches" onPress={() => openBranch($, null)} />
+          <Button
+            key="back"
+            label={v.rowFilter ? '← Back' : 'All branches'}
+            onPress={() => openBranch($, null)}
+          />
           <Button key="delete" label="Delete" onPress={() => deleteBranch($, branch.id)} />
         </Box>
 

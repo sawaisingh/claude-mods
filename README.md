@@ -6,9 +6,9 @@ Mods for Claude Code and the Claude desktop app. Each folder is one mod.
 
 Branch a side conversation off any of Claude's replies, without touching the main chat.
 
-- A **⎇** button under each of Claude's replies starts a branch.
+- A **⎇** under each of Claude's replies starts a branch.
 - The branch opens in a panel beside the chat. It sees the conversation up to that reply; the main chat never sees the branch.
-- An orange circled number beside it (①, ②, …) shows how many branches a reply has; clicking it reopens the latest one.
+- Once a reply has branches, the ⎇ becomes a small pill with the count (**⎇ 2**). Clicking it lists that reply's branches in the panel, with a **New branch** button.
 - **Send summary to main chat** writes a short summary of the branch (with a small, fast model) and puts it in your message box as a draft. Nothing is sent until you send it.
 - Branches are saved per chat and are still there after a restart.
 - `/branches` opens the panel with every branch in the chat.
