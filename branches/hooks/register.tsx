@@ -262,21 +262,31 @@ async function rowControls(
     >
       <Button
         key="branches-new"
-        variant="secondary"
+        plain
+        dimColor
         label="⎇"
         onPress={() => startBranch($, rowId, role, text)}
       />
       {latest && (
-        // The count as a small orange badge; pressing it opens the latest branch.
+        // The count as an orange circled number; pressing it opens the latest branch.
         <Button key="branches-open" plain onPress={() => openBranch($, latest.id, true)}>
-          <Text backgroundColor="claude" color="inverseText" bold>
-            {` ${mine.length} `}
-          </Text>
+          {mine.length <= 20 ? (
+            <Text color="claude" bold>
+              {circled(mine.length)}
+            </Text>
+          ) : (
+            <Text backgroundColor="claude" color="inverseText" bold>
+              {` ${mine.length} `}
+            </Text>
+          )}
         </Button>
       )}
     </Box>
   )
 }
+
+/** ① to ⑳: a count drawn as one round character. */
+const circled = (n: number) => String.fromCodePoint(0x2460 + n - 1)
 
 function ago(at: number) {
   const minutes = Math.round((Date.now() - at) / 60000)
