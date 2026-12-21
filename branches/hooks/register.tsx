@@ -34,6 +34,17 @@ const EMPTY_VIEW: View = {
 // earlier version stored.
 const list = atom({ plugin: 'branches', key: 'list' } as const, [] as Branch[], { shape: 'list-1' })
 const view = atom({ plugin: 'branches', key: 'view' } as const, EMPTY_VIEW, { shape: 'view-4' })
+// The reply whose branches the panel shows now: its control gets a ring.
+// Apart from `view`, so a streaming reply doesn't redraw every message.
+const active = atom({ plugin: 'branches', key: 'active' } as const, null as string | null)
+
+async function syncActive($: EngineInterface) {
+  const v = await read($, view)
+  const rowId = v.openId
+    ? ((await read($, list)).find(b => b.id === v.openId)?.rowId ?? null)
+    : v.rowFilter
+  if ((await read($, active)) !== rowId) await update($, active, () => rowId)
+}
 
 // The running branch call, so Stop can cut it. Module memory: a reload drops it.
 let stop: AbortController | null = null
@@ -104,6 +115,7 @@ async function addBranch($: EngineInterface, anchor: Anchor) {
   }
   await update($, list, all => [...all, branch])
   await update($, view, v => ({ ...EMPTY_VIEW, openId: branch.id, rowFilter: v.rowFilter }))
+  await syncActive($)
   await save($)
   await showPane($, 'Branch')
 }
@@ -119,6 +131,7 @@ async function branchAgain($: EngineInterface, rowId: string) {
 /** The panel listing one reply's branches, from that reply's control. */
 async function openReply($: EngineInterface, rowId: string) {
   await update($, view, () => ({ ...EMPTY_VIEW, rowFilter: rowId }))
+  await syncActive($)
   await showPane($, 'Branches')
 }
 
@@ -136,12 +149,14 @@ async function showPane($: EngineInterface, title: string) {
 /** Every branch in the chat, with no reply filter. */
 async function openAll($: EngineInterface) {
   await update($, view, () => ({ ...EMPTY_VIEW }))
+  await syncActive($)
   await $.ui.open({ id: PANE, title: 'Branches' })
 }
 
 /** `reveal`: the press came from the chat, so bring the panel into view. */
 async function openBranch($: EngineInterface, id: string | null, reveal = false) {
   await update($, view, v => ({ ...EMPTY_VIEW, openId: id, rowFilter: v.rowFilter }))
+  await syncActive($)
   const title = id ? 'Branch' : 'Branches'
   if (reveal) await showPane($, title)
   else await $.ui.open({ id: PANE, title })
@@ -150,6 +165,7 @@ async function openBranch($: EngineInterface, id: string | null, reveal = false)
 async function deleteBranch($: EngineInterface, id: string) {
   await update($, list, all => all.filter(b => b.id !== id))
   await update($, view, v => (v.openId === id ? { ...EMPTY_VIEW } : v))
+  await syncActive($)
   await save($)
 }
 
@@ -284,6 +300,7 @@ async function rowControls(
   const rowId = e.requestId
   const text = e.props.text
   const mine = (await read($, list)).filter(b => b.rowId === rowId)
+  const isActive = (await read($, active)) === rowId
 
   // Under your message (drawn on the right) the controls sit right; under
   // Claude's reply (drawn on the left) they sit left.
@@ -293,23 +310,28 @@ async function rowControls(
       marginTop="xs"
       justifyContent={role === 'user' ? 'flex-end' : 'flex-start'}
     >
-      {mine.length === 0 ? (
-        <Button
-          key="branches-new"
-          plain
-          dimColor
-          label="⎇"
-          onPress={() => startBranch($, rowId, role, text)}
-        />
-      ) : (
-        // One pill: the reply's branches, and New branch, in the panel.
-        <Button
-          key="branches-open"
-          variant="secondary"
-          label={`⎇ ${mine.length}`}
-          onPress={() => openReply($, rowId)}
-        />
-      )}
+      {/* An orange ring marks the reply whose branches the panel shows. */}
+      <Box
+        {...(isActive ? { borderStyle: 'round', borderColor: 'claude' } : {})}
+      >
+        {mine.length === 0 ? (
+          <Button
+            key="branches-new"
+            plain
+            dimColor
+            label="⎇"
+            onPress={() => startBranch($, rowId, role, text)}
+          />
+        ) : (
+          // One pill: the reply's branches, and New branch, in the panel.
+          <Button
+            key="branches-open"
+            variant="secondary"
+            label={`⎇ ${mine.length}`}
+            onPress={() => openReply($, rowId)}
+          />
+        )}
+      </Box>
     </Box>
   )
 }
@@ -338,8 +360,17 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // The person closing the panel clears the ring; the mod's own close and
+  // reopen, to bring a hidden panel back, does not.
+  on('ui.close', async ($, e, next) => {
+    const closed = await next(e)
+    if (e.id === PANE && e.origin.kind !== 'plugin') await update($, active, () => null)
+    return closed
+  })
+
   on('command.run', { command: 'branches' }, async $ => {
     await update($, view, () => ({ ...EMPTY_VIEW }))
+    await syncActive($)
     await showPane($, 'Branches')
     return { text: 'Branches panel opened.' }
   })

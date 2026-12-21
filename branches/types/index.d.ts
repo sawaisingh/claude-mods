@@ -27,6 +27,6 @@ export type View = {
 
 declare module 'claude-code' {
   interface PluginState {
-    branches: { list: Shaped<Branch[]>; view: Shaped<View> }
+    branches: { list: Shaped<Branch[]>; view: Shaped<View>; active: string | null }
   }
 }

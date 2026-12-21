@@ -25,6 +25,12 @@ Clicking the count lists that reply's branches, newest first, with **⎇ New bra
 
 ![A reply's branches listed in the panel, with New branch](docs/reply-branches.png)
 
+### A new branch
+
+A new branch opens empty, showing the reply it starts from. The reply whose branches the panel shows gets an orange ring around its ⎇ in the chat.
+
+![A new branch waiting for its first question](docs/new-branch.png)
+
 ## Install
 
 In the Claude desktop app: click **+** next to the prompt box, then **Plugins**, then **Add marketplace** with `sawaisingh/claude-mods`, then **Add plugin** and pick **branches**.
