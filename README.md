@@ -1,34 +1,38 @@
 # claude-mods
 
-Mods for Claude Code and the Claude desktop app. Each folder is one mod.
+Mods for [Claude Code](https://claude.com/claude-code) and the Claude desktop app: small add-ons that change how Claude looks or behaves. Each folder in this repository is one mod, and the repository is a Claude Code plugin marketplace, so every mod installs with one line.
 
-## branches
+## Mods
 
-Branch a side conversation off any of Claude's replies, without touching the main chat.
+| Mod | What it does |
+| --- | --- |
+| [branches](branches/) | Start a side conversation from any of Claude's replies, in a panel beside the chat, without touching the main chat. |
 
-- A **⎇** under each of Claude's replies starts a branch.
-- The branch opens in a panel beside the chat. It sees the conversation up to that reply; the main chat never sees the branch.
-- Once a reply has branches, the ⎇ becomes a small pill with the count (**⎇ 2**). Clicking it lists that reply's branches in the panel, with a **New branch** button.
-- **Send summary to main chat** writes a short summary of the branch (with a small, fast model) and puts it in your message box as a draft. Nothing is sent until you send it.
-- Branches are saved per chat and are still there after a restart.
-- `/branches` opens the panel with every branch in the chat.
+## Install a mod
 
-Branch replies use your own Claude Code session's sign-in and count toward its usage. They reuse the main chat's prompt cache where they can, so branching from a recent reply is cheap. Branches answer in text only: they run no tools.
-
-## Install
+In the Claude desktop app: click **+** next to the prompt box, then **Plugins**, then **Add marketplace** with `sawaisingh/claude-mods`, then **Add plugin** and pick the mod.
 
 At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install branches --marketplace sawaisingh/claude-mods
+/plugin install <mod> --marketplace sawaisingh/claude-mods
 ```
 
 From a shell:
 
 ```bash
-claude plugin install branches --marketplace sawaisingh/claude-mods
+claude plugin install <mod> --marketplace sawaisingh/claude-mods
 ```
 
-In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `sawaisingh/claude-mods`, then **Add plugin**.
+A mod loads in each chat started after it's installed.
 
-The mod loads in each chat started after it's installed.
+## Update or remove
+
+```bash
+claude plugin marketplace update claude-mods
+claude plugin update <mod>@claude-mods
+```
+
+```bash
+claude plugin uninstall <mod>@claude-mods
+```
