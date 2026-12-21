@@ -52,6 +52,8 @@ let stop: AbortController | null = null
 let isReopening = false
 // Temporary: every close the mod hears, for /branches-debug.
 const closesHeard: string[] = []
+// Temporary: each change in how the panel is drawn (its seat), for /branches-debug.
+const seatsSeen: string[] = []
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
 const snippet = (text: string, max = 90) => {
@@ -388,6 +390,7 @@ export const register: Register = on => {
         `Panes the app reports: ${JSON.stringify(panes)}`,
         `Highlighted reply: ${(await read($, active)) ?? 'none'}`,
         `Closes heard: ${closesHeard.length ? closesHeard.join(', ') : 'none'}`,
+        `Panel drawn as: ${seatsSeen.length ? seatsSeen.join(', ') : 'never'}`,
       ].join('\n'),
     }
   })
@@ -414,6 +417,9 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const seat = `${e.surface}/${e.props.placement}`
+    if (!seatsSeen.length || !seatsSeen[seatsSeen.length - 1]!.endsWith(seat))
+      seatsSeen.push(`${new Date().toISOString().slice(11, 19)} ${seat}`)
     const { Box, Button, Text, Markdown, Input } = $.ui.resolve(e)
     const all = await read($, list)
     const v = await read($, view)
