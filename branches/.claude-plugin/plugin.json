@@ -1,6 +1,6 @@
 {
   "name": "branches",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Branch a side conversation off any of Claude's replies, in a panel beside the chat",
   "types": "./types/index.d.ts"
 }

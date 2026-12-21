@@ -246,7 +246,7 @@ async function rowControls(
   e: RenderInput<'UserMessage' | 'AssistantMessage'>,
   role: 'user' | 'assistant',
 ) {
-  const { Box, Button } = $.ui.resolve(e)
+  const { Box, Button, Text } = $.ui.resolve(e)
   const rowId = e.requestId
   const text = e.props.text
   const mine = (await read($, list)).filter(b => b.rowId === rowId)
@@ -263,16 +263,16 @@ async function rowControls(
       <Button
         key="branches-new"
         variant="secondary"
-        label="⎇ Branch"
+        label="⎇"
         onPress={() => startBranch($, rowId, role, text)}
       />
       {latest && (
-        <Button
-          key="branches-open"
-          plain
-          label={mine.length === 1 ? '1 branch →' : `${mine.length} branches →`}
-          onPress={() => openBranch($, latest.id, true)}
-        />
+        // The count as a small orange badge; pressing it opens the latest branch.
+        <Button key="branches-open" plain onPress={() => openBranch($, latest.id, true)}>
+          <Text backgroundColor="claude" color="inverseText" bold>
+            {` ${mine.length} `}
+          </Text>
+        </Button>
       )}
     </Box>
   )

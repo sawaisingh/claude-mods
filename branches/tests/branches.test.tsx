@@ -83,8 +83,8 @@ test("a saved branch: badge, its turns, tokens, and send to the message box", as
 
   // The reply's row gets a Branch button and a badge for the saved branch.
   const row = await $.ui.mount({ ...REPLY_ROW, surface: 'desktop' })
-  expect((await row.find({ key: 'branches-new' }))?.text).toBe('⎇ Branch')
-  expect((await row.find({ key: 'branches-open' }))?.text).toBe('1 branch →')
+  expect((await row.find({ key: 'branches-new' }))?.text).toBe('⎇')
+  expect((await row.find({ key: 'branches-open' }))?.text).toMatch(/^\s*1\s*$/)
 
   // From the chat, an open pane is closed and opened afresh, so it shows even
   // where the app's side panel was hidden.
@@ -103,7 +103,7 @@ test("a saved branch: badge, its turns, tokens, and send to the message box", as
     expect(await other.find({ text: /Because it is shorter/ })).toBeDefined()
     await other.unmount()
     const otherRow = await $.ui.mount({ ...REPLY_ROW, surface })
-    expect((await otherRow.find({ key: 'branches-open' }))?.text).toBe('1 branch →')
+    expect((await otherRow.find({ key: 'branches-open' }))?.text).toMatch(/^\s*1\s*$/)
     await otherRow.unmount()
   }
 
