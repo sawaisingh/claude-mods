@@ -4,22 +4,16 @@ import type {
   ModelCompleteResult,
   Register,
   RenderInput,
-  RenderSurface,
 } from 'claude-code'
 
 import type { Branch, Turn, View } from '../types'
 
 const PANE = 'branches'
 
-// See-through black, so the panel reads a shade darker than the chat in light
-// and dark mode alike, and a bubble a shade darker again on top of it.
-const PANE_BG = '#00000009'
-const BUBBLE_BG = '#0000000f'
-
-// Raw see-through colours are for the desktop app; elsewhere the pane keeps
-// its own look. The surface last drawn on says where the panel will show.
-let lastSurface: RenderSurface | null = null
-const paneLook = () => (lastSurface === 'desktop' ? { backgroundColor: PANE_BG } : {})
+// Your bubbles on the desktop app: see-through black over the panel's white,
+// the same #f3f3f3 the main chat's bubbles are. The border takes the same
+// colour, for rounded corners with no visible edge.
+const BUBBLE_BG = '#0000000c'
 // Sent ahead of a branch's first question (never shown or stored), so the
 // model answers the question instead of carrying on with the main chat's task.
 const FRAME =
@@ -136,13 +130,13 @@ async function openReply($: EngineInterface, rowId: string) {
  */
 async function showPane($: EngineInterface, title: string) {
   if ((await $.ui.panes()).some(p => p.id === PANE)) await $.ui.close({ id: PANE })
-  await $.ui.open({ id: PANE, title, focus: true, ...paneLook() })
+  await $.ui.open({ id: PANE, title, focus: true })
 }
 
 /** Every branch in the chat, with no reply filter. */
 async function openAll($: EngineInterface) {
   await update($, view, () => ({ ...EMPTY_VIEW }))
-  await $.ui.open({ id: PANE, title: 'Branches', ...paneLook() })
+  await $.ui.open({ id: PANE, title: 'Branches' })
 }
 
 /** `reveal`: the press came from the chat, so bring the panel into view. */
@@ -150,7 +144,7 @@ async function openBranch($: EngineInterface, id: string | null, reveal = false)
   await update($, view, v => ({ ...EMPTY_VIEW, openId: id, rowFilter: v.rowFilter }))
   const title = id ? 'Branch' : 'Branches'
   if (reveal) await showPane($, title)
-  else await $.ui.open({ id: PANE, title, ...paneLook() })
+  else await $.ui.open({ id: PANE, title })
 }
 
 async function deleteBranch($: EngineInterface, id: string) {
@@ -287,7 +281,6 @@ async function rowControls(
   role: 'user' | 'assistant',
 ) {
   const { Box, Button } = $.ui.resolve(e)
-  lastSurface = e.surface
   const rowId = e.requestId
   const text = e.props.text
   const mine = (await read($, list)).filter(b => b.rowId === rowId)
@@ -481,9 +474,7 @@ export const register: Register = on => {
               ? 'Branched after your message:'
               : "Branched after Claude's reply:"}
           </Text>
-          <Text italic>
-            {branch.anchorText}
-          </Text>
+          <Text>{branch.anchorText}</Text>
         </Box>
 
         {branch.turns.length === 0 && !v.isBusy && (
@@ -501,7 +492,7 @@ export const register: Register = on => {
                 paddingX="md"
                 paddingY="sm"
                 {...(e.surface === 'desktop'
-                  ? { backgroundColor: BUBBLE_BG, borderStyle: 'round', borderColor: 'transparent' }
+                  ? { backgroundColor: BUBBLE_BG, borderStyle: 'round', borderColor: BUBBLE_BG }
                   : { backgroundColor: 'promptBorder' })}
               >
                 <Text size="body">{turn.text}</Text>
