@@ -2,7 +2,7 @@
 
 Start a side conversation from any of Claude's replies, in a panel beside the chat. Ask "what if…?" or dig into a detail without derailing the main conversation, then bring back a short summary when you're done.
 
-![A reply's branches listed in the panel, with New branch](docs/reply-branches.png)
+![A branch open in the panel beside the main chat](docs/branch-conversation.png)
 
 ## What it does
 
@@ -13,7 +13,17 @@ Start a side conversation from any of Claude's replies, in a panel beside the ch
 - **Saved.** Branches are kept per chat and are still there after a restart.
 - **All branches at once.** `/branches` opens the panel with every branch in the chat.
 
+### Under each reply
+
+⎇ starts a branch. Once a reply has branches, it shows the count instead, like **⎇ 2**.
+
 ![Under each reply: ⎇ to start a branch, or ⎇ 2 once a reply has branches](docs/branch-pill.png)
+
+### One reply's branches
+
+Clicking the count lists that reply's branches, newest first, with **⎇ New branch** to start another.
+
+![A reply's branches listed in the panel, with New branch](docs/reply-branches.png)
 
 ## Install
 
