@@ -10,7 +10,7 @@ Mods for [Claude Code](https://claude.com/claude-code) and the Claude desktop ap
 
 ### branches
 
-A side conversation in the panel beside the main chat:
+A side conversation in the panel beside the main chat. The reply it branches from has its count in orange:
 
 ![A branch open in the panel beside the main chat](branches/docs/branch-conversation.png)
 
@@ -18,7 +18,7 @@ Under each reply, ⎇ starts a branch; once a reply has branches it shows the co
 
 ![Under each reply: ⎇ to start a branch, or ⎇ 2 once a reply has branches](branches/docs/branch-pill.png)
 
-Clicking the count lists that reply's branches, with **⎇ New branch** to start another:
+Clicking the count lists that reply's branches, newest first, with **⎇ New branch** to start another:
 
 ![A reply's branches listed in the panel, with New branch](branches/docs/reply-branches.png)
 

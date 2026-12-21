@@ -4,6 +4,8 @@ Start a side conversation from any of Claude's replies, in a panel beside the ch
 
 ![A branch open in the panel beside the main chat](docs/branch-conversation.png)
 
+The reply the panel's branch comes from has its count in orange in the main chat (**⎇ 3** above).
+
 ## What it does
 
 - **⎇ under each reply.** Every reply from Claude gets a small ⎇. Click it to start a branch from that point.
