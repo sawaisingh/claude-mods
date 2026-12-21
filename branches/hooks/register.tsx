@@ -50,6 +50,8 @@ async function syncActive($: EngineInterface) {
 let stop: AbortController | null = null
 // True while showPane closes and reopens the panel, which isn't the person closing it.
 let isReopening = false
+// Temporary: every close the mod hears, for /branches-debug.
+const closesHeard: string[] = []
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
 const snippet = (text: string, max = 90) => {
@@ -359,6 +361,11 @@ export const register: Register = on => {
       name: 'branches',
       description: 'Open the branches panel for this chat',
     })
+    // Temporary: what the mod hears when the panel closes.
+    await $.command.register({
+      name: 'branches-debug',
+      description: 'Show what the branches mod knows about its panel',
+    })
     const stored = await $.store.get(await storeKey($))
     if (Array.isArray(stored)) await update($, list, () => stored as Branch[])
 
@@ -368,9 +375,21 @@ export const register: Register = on => {
   // Closing the panel clears the highlight; the mod's own close and reopen,
   // to bring a hidden panel back, does not.
   on('ui.close', async ($, e, next) => {
+    closesHeard.push(`${new Date().toISOString().slice(11, 19)} ${e.id} ${e.origin.kind}${isReopening ? ' (reopen)' : ''}`)
     const closed = await next(e)
     if (e.id === PANE && !isReopening) await update($, active, () => null)
     return closed
+  })
+
+  on('command.run', { command: 'branches-debug' }, async $ => {
+    const panes = await $.ui.panes()
+    return {
+      text: [
+        `Panes the app reports: ${JSON.stringify(panes)}`,
+        `Highlighted reply: ${(await read($, active)) ?? 'none'}`,
+        `Closes heard: ${closesHeard.length ? closesHeard.join(', ') : 'none'}`,
+      ].join('\n'),
+    }
   })
 
   on('command.run', { command: 'branches' }, async $ => {
