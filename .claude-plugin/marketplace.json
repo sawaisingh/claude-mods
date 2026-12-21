@@ -1,0 +1,12 @@
+{
+  "name": "claude-mods",
+  "owner": { "name": "sawaisingh" },
+  "description": "Mods for Claude Code and the Claude desktop app",
+  "plugins": [
+    {
+      "name": "branches",
+      "source": "./branches",
+      "description": "Branch a side conversation off any of Claude's replies, in a panel beside the chat"
+    }
+  ]
+}

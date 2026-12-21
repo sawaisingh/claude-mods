@@ -1,0 +1,448 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, ModelCompleteResult, Register, RenderInput } from 'claude-code'
+
+import type { Branch, Turn, View } from '../types'
+
+const PANE = 'branches'
+// Sent ahead of a branch's first question (never shown or stored), so the
+// model answers the question instead of carrying on with the main chat's task.
+const FRAME =
+  '[Side branch: the person opened a side panel to ask about the conversation up to this point. ' +
+  'Answer only their question below, in text. You have no tools here, and nothing you write ' +
+  "reaches the main chat. Don't continue or resume any task from the main conversation.]\n\n"
+
+const EMPTY_VIEW: View = { openId: null, isBusy: false, streaming: '', error: null }
+
+// Change a shape tag when that value's fields change: it declines what an
+// earlier version stored.
+const list = atom({ plugin: 'branches', key: 'list' } as const, [] as Branch[], { shape: 'list-1' })
+const view = atom({ plugin: 'branches', key: 'view' } as const, EMPTY_VIEW, { shape: 'view-2' })
+
+// The running branch call, so Stop can cut it. Module memory: a reload drops it.
+let stop: AbortController | null = null
+
+const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
+const snippet = (text: string, max = 90) => {
+  const one = squash(text)
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one
+}
+
+async function storeKey($: EngineInterface) {
+  return `session:${await $.session.id()}`
+}
+
+async function save($: EngineInterface) {
+  await $.store.set(await storeKey($), await read($, list))
+}
+
+/**
+ * The history ID for an on-screen row. Your own messages show with their
+ * history ID already. Claude's replies show with a different one, so the
+ * reply is found in the history by its text, the newest match winning.
+ */
+async function findAnchor(
+  $: EngineInterface,
+  rowId: string,
+  role: 'user' | 'assistant',
+  text: string,
+): Promise<string | null> {
+  const rows = await $.session.messages({ last: 400 })
+  if (!Array.isArray(rows)) return null
+
+  if (rows.some(r => r.uuid === rowId)) return rowId
+
+  const needle = squash(text).slice(0, 300)
+  if (!needle) return null
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i]
+    if (r && r.role === role && r.uuid && r.text && squash(r.text).includes(needle)) return r.uuid
+  }
+  return null
+}
+
+async function startBranch(
+  $: EngineInterface,
+  rowId: string,
+  role: 'user' | 'assistant',
+  text: string,
+) {
+  const anchorId = await findAnchor($, rowId, role, text)
+  if (!anchorId) {
+    $.ui.toast("Couldn't find that message in the chat history, so it can't be branched.")
+    return
+  }
+
+  const branch: Branch = {
+    id: `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    rowId,
+    anchorId,
+    anchorRole: role,
+    anchorText: snippet(text, 200),
+    turns: [],
+    tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    createdAt: Date.now(),
+  }
+  await update($, list, all => [...all, branch])
+  await update($, view, () => ({ ...EMPTY_VIEW, openId: branch.id }))
+  await save($)
+  await showPane($, 'Branch')
+}
+
+/**
+ * Brings the panel into view from the chat. Where the person hid the app's
+ * side panel, the pane is still open but out of sight, and opening it again
+ * only retitles it (the app may still report it as shown). So an open pane is
+ * closed and opened afresh, which seats it as its first open did.
+ */
+async function showPane($: EngineInterface, title: string) {
+  if ((await $.ui.panes()).some(p => p.id === PANE)) await $.ui.close({ id: PANE })
+  await $.ui.open({ id: PANE, title, focus: true })
+}
+
+/** `reveal`: the press came from the chat, so bring the panel into view. */
+async function openBranch($: EngineInterface, id: string | null, reveal = false) {
+  await update($, view, () => ({ ...EMPTY_VIEW, openId: id }))
+  const title = id ? 'Branch' : 'Branches'
+  if (reveal) await showPane($, title)
+  else await $.ui.open({ id: PANE, title })
+}
+
+async function deleteBranch($: EngineInterface, id: string) {
+  await update($, list, all => all.filter(b => b.id !== id))
+  await update($, view, v => (v.openId === id ? { ...EMPTY_VIEW } : v))
+  await save($)
+}
+
+async function ask($: EngineInterface, id: string, question: string) {
+  const text = question.trim()
+  if (!text || (await read($, view)).isBusy) return
+
+  const branch = (await read($, list)).find(b => b.id === id)
+  if (!branch) return
+
+  const turns: Turn[] = [...branch.turns, { role: 'user', text }]
+  await update($, list, all => all.map(b => (b.id === id ? { ...b, turns } : b)))
+  await update($, view, v => ({ ...v, isBusy: true, streaming: '', error: null }))
+
+  // One turn goes as plain text; a longer branch as its back-and-forth.
+  const prompt =
+    turns.length === 1
+      ? `${FRAME}${text}`
+      : turns.map((t, i) => ({
+          role: t.role,
+          content: [{ type: 'text', text: i === 0 ? `${FRAME}${t.text}` : t.text }],
+        }))
+
+  stop = new AbortController()
+  let error: string | null = null
+  try {
+    // No `model`: the main chat's model and system prompt, so its cache can serve the history.
+    const request = { from: { upTo: branch.anchorId }, prompt, maxTokens: 8192 }
+    let r: ModelCompleteResult
+    try {
+      const reply = $.model.stream(request, { signal: stop.signal })
+      for await (const piece of reply) {
+        await update($, view, v => ({ ...v, streaming: v.streaming + piece.text }))
+      }
+      r = await reply.result
+    } catch (err) {
+      // Where streaming isn't offered (the test kit), the reply arrives whole.
+      if (!(err instanceof TypeError && /stream/.test(String(err)))) throw err
+      r = await $.model.complete(request, { signal: stop.signal })
+    }
+    const used = r.usage
+    if (r.isAnswered) {
+      turns.push({ role: 'assistant', text: r.text })
+    } else {
+      error =
+        r.reason === 'aborted'
+          ? 'Stopped.'
+          : r.reason === 'api-error'
+            ? `The model call failed (${r.status ?? 'no status'}).`
+            : 'The model sent back no text.'
+    }
+    await update($, list, all =>
+      all.map(b =>
+        b.id === id
+          ? {
+              ...b,
+              turns: [...turns],
+              tokens: used
+                ? {
+                    input: b.tokens.input + used.input_tokens,
+                    output: b.tokens.output + used.output_tokens,
+                    cacheRead: b.tokens.cacheRead + used.cache_read_input_tokens,
+                    cacheWrite: b.tokens.cacheWrite + used.cache_creation_input_tokens,
+                  }
+                : b.tokens,
+            }
+          : b,
+      ),
+    )
+  } catch (err) {
+    error = `The model call was refused: ${String(err)}`
+  } finally {
+    stop = null
+    await update($, view, v => ({ ...v, isBusy: false, streaming: '', error }))
+    await save($)
+  }
+}
+
+async function sendToMainChat($: EngineInterface, text: string) {
+  const filled = await $.prompt.fill({ text, mode: 'append' })
+  if (filled.isFilled) $.ui.toast('Added to your message box. Nothing was sent.')
+  else
+    $.ui.toast(
+      filled.refusal === 'dialog'
+        ? 'Close the open dialog first, then try again.'
+        : "Couldn't add it to the message box.",
+    )
+}
+
+/** The Branch button and badge under each message. */
+async function rowControls(
+  $: EngineInterface,
+  e: RenderInput<'UserMessage' | 'AssistantMessage'>,
+  role: 'user' | 'assistant',
+) {
+  const { Box, Button } = $.ui.resolve(e)
+  const rowId = e.requestId
+  const text = e.props.text
+  const mine = (await read($, list)).filter(b => b.rowId === rowId)
+  const latest = mine.at(-1)
+
+  // Under your message (drawn on the right) the controls sit right; under
+  // Claude's reply (drawn on the left) they sit left.
+  return (
+    <Box
+      gap="sm"
+      marginTop="xs"
+      justifyContent={role === 'user' ? 'flex-end' : 'flex-start'}
+    >
+      <Button
+        key="branches-new"
+        variant="secondary"
+        label="⎇ Branch"
+        onPress={() => startBranch($, rowId, role, text)}
+      />
+      {latest && (
+        <Button
+          key="branches-open"
+          plain
+          label={mine.length === 1 ? '1 branch →' : `${mine.length} branches →`}
+          onPress={() => openBranch($, latest.id, true)}
+        />
+      )}
+    </Box>
+  )
+}
+
+function ago(at: number) {
+  const minutes = Math.round((Date.now() - at) / 60000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.round(hours / 24)
+  return days === 1 ? 'yesterday' : `${days} days ago`
+}
+
+const fmt = (n: number) => (n >= 10000 ? `${Math.round(n / 1000)}k` : String(n))
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: 'branches',
+      description: 'Open the branches panel for this chat',
+    })
+    const stored = await $.store.get(await storeKey($))
+    if (Array.isArray(stored)) await update($, list, () => stored as Branch[])
+
+    return next(e)
+  })
+
+  on('command.run', { command: 'branches' }, async $ => {
+    await openBranch($, null, true)
+    return { text: 'Branches panel opened.' }
+  })
+
+  // Branch only from Claude's replies: the app already has its own fork on your messages.
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    const row = await next(e)
+    if (e.props.isSummary || !e.props.text.trim()) return row
+    const { Box } = $.ui.resolve(e)
+
+    return (
+      <Box flexDirection="column">
+        {row}
+        {await rowControls($, e, 'assistant')}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Button, Text, Markdown, Input } = $.ui.resolve(e)
+    const all = await read($, list)
+    const v = await read($, view)
+    const branch = all.find(b => b.id === v.openId)
+
+    if (e.props.placement === 'widget') {
+      return <Text dimColor>{branch ? `Branch: ${snippet(branch.anchorText, 30)}` : `${all.length} branches`}</Text>
+    }
+
+    if (!branch) {
+      return (
+        <Box flexDirection="column" gap="md">
+          {all.length === 0 && (
+            <Text dimColor>No branches yet. Press Branch under any message to start one.</Text>
+          )}
+          {all.length > 0 && (
+            <Text dimColor size="caption">
+              {all.length === 1 ? '1 branch' : `${all.length} branches`} in this chat · newest first
+            </Text>
+          )}
+          {all
+            .slice()
+            .reverse()
+            .map(b => {
+              const exchanges = Math.ceil(b.turns.length / 2)
+              const lastQuestion = [...b.turns].reverse().find(x => x.role === 'user')
+              return (
+                <Box
+                  key={`card-${b.id}`}
+                  flexDirection="column"
+                  gap="sm"
+                  padding="md"
+                  borderStyle="round"
+                  borderColor="promptBorder"
+                >
+                  <Box flexDirection="column" gap="xs">
+                      <Text dimColor size="caption">
+                        {b.anchorRole === 'user' ? 'From your message' : "From Claude's reply"}
+                      </Text>
+                      <Text weight="medium">{snippet(b.anchorText, 140)}</Text>
+                      {lastQuestion && (
+                        <Text dimColor italic>
+                          You asked: {snippet(lastQuestion.text, 80)}
+                        </Text>
+                      )}
+                  </Box>
+                  <Box gap="sm" justifyContent="space-between" alignItems="center">
+                    <Text dimColor size="caption">
+                      {exchanges === 0
+                        ? 'No questions yet'
+                        : exchanges === 1
+                          ? '1 exchange'
+                          : `${exchanges} exchanges`}{' '}
+                      · {ago(b.createdAt)}
+                    </Text>
+                    <Box gap="sm">
+                      <Button
+                        key={`del-${b.id}`}
+                        plain
+                        dimColor
+                        label="Delete"
+                        onPress={() => deleteBranch($, b.id)}
+                      />
+                      <Button
+                        key={`open-${b.id}`}
+                        variant="primary"
+                        label="Open"
+                        onPress={() => openBranch($, b.id)}
+                      />
+                    </Box>
+                  </Box>
+                </Box>
+              )
+            })}
+        </Box>
+      )
+    }
+
+    const lastReply = [...branch.turns].reverse().find(t => t.role === 'assistant')
+    const t = branch.tokens
+
+    return (
+      <Box flexDirection="column" gap="md">
+        <Box gap="sm" justifyContent="space-between">
+          <Button key="back" label="All branches" onPress={() => openBranch($, null)} />
+          <Button key="delete" label="Delete" onPress={() => deleteBranch($, branch.id)} />
+        </Box>
+
+        <Box flexDirection="column" gap="xs">
+          <Text dimColor size="caption">
+            {branch.anchorRole === 'user'
+              ? 'Branched after your message:'
+              : "Branched after Claude's reply:"}
+          </Text>
+          <Text italic>
+            {branch.anchorText}
+          </Text>
+        </Box>
+
+        {branch.turns.length === 0 && !v.isBusy && (
+          <Text dimColor>
+            Ask something below. The branch sees the chat up to that message; the main chat
+            doesn't see the branch.
+          </Text>
+        )}
+
+        {branch.turns.map((turn, i) =>
+          turn.role === 'user' ? (
+            <Box key={`turn-${i}`} flexDirection="column" gap="xs">
+              <Text bold>You</Text>
+              <Text>{turn.text}</Text>
+            </Box>
+          ) : (
+            <Box key={`turn-${i}`} flexDirection="column" gap="xs">
+              <Text bold>Claude</Text>
+              <Markdown key={`md-${i}`} text={turn.text} />
+            </Box>
+          ),
+        )}
+
+        {v.isBusy && (
+          <Box flexDirection="column" gap="xs">
+            <Text bold>Claude</Text>
+            {v.streaming ? (
+              <Markdown key="streaming" text={v.streaming} />
+            ) : (
+              <Text dimColor>Thinking…</Text>
+            )}
+          </Box>
+        )}
+
+        {v.error && <Text color="error">{v.error}</Text>}
+
+        <Input
+          // A new key after each question gives an empty field. The field keeps
+          // its own text while typing, so a keystroke redraws nothing.
+          key={`ask-${branch.id}-${branch.turns.length}`}
+          placeholder={v.isBusy ? 'Waiting for the reply…' : 'Ask in this branch'}
+          submitLabel="Send"
+          rows={3}
+          onSubmit={value => void ask($, branch.id, value)}
+        />
+
+        <Box gap="sm" justifyContent="flex-end">
+          {v.isBusy && <Button key="stop" label="Stop" onPress={() => stop?.abort()} />}
+          {lastReply && !v.isBusy && (
+            <Button
+              key="to-main"
+              variant="primary"
+              label="Send to main chat"
+              onPress={() => sendToMainChat($, lastReply.text)}
+            />
+          )}
+        </Box>
+
+        {(t.input > 0 || t.output > 0) && (
+          <Text dimColor size="caption">
+            Tokens used: {fmt(t.input + t.cacheRead + t.cacheWrite)} in ({fmt(t.cacheRead)} from
+            cache), {fmt(t.output)} out
+          </Text>
+        )}
+      </Box>
+    )
+  })
+}

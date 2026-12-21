@@ -1,0 +1,113 @@
+import { expect, test } from 'claude-code/testing'
+
+const PANE = {
+  plugin: 'branches',
+  component: 'Pane',
+  requestId: 'branches',
+  props: {
+    title: 'Branch',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+const REPLY_ROW = {
+  plugin: 'branches',
+  component: 'AssistantMessage',
+  requestId: 'msg_abc-t0',
+  props: { text: 'Here is the plan.', isFirstOfReply: true },
+} as const
+
+const SAVED = [
+  {
+    id: 'b1',
+    rowId: 'msg_abc-t0',
+    anchorId: 'a-1',
+    anchorRole: 'assistant',
+    anchorText: 'Here is the plan.',
+    turns: [
+      { role: 'user', text: 'Why this one?' },
+      { role: 'assistant', text: 'Because it is shorter.' },
+    ],
+    tokens: { input: 10, output: 5, cacheRead: 900, cacheWrite: 0 },
+    createdAt: 1,
+  },
+]
+
+// The test kit refuses $.session.messages({ last }) and $.model.complete({ from }),
+// which the app accepts, so the Branch button's lookup and the branch's model
+// call are checked in the app. Here a saved branch is loaded from the store.
+test("a saved branch: badge, its turns, tokens, and send to the message box", async ($, on) => {
+  const calls: { filled?: string } = {}
+
+  // Stands for the engine's own drawing of the reply.
+  on('ui.render', { component: 'AssistantMessage' }, ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>{e.props.text}</Text>
+  })
+
+  on('session.id', () => ({ value: 's1' }))
+  on('store.get', () => ({ value: SAVED }))
+  on('store.set', () => ({ value: undefined }))
+  on('command.register', () => ({ value: { command: 'branches' } }))
+  const paneCalls: string[] = []
+  on('ui.open', () => {
+    paneCalls.push('open')
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', () => {
+    paneCalls.push('close')
+    return { value: undefined }
+  })
+  on('ui.panes', () => ({
+    value: [{ id: 'branches', title: 'Branch', isShown: true, isFocused: false, isPlaced: true }],
+  }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.fill', (_, e) => {
+    calls.filled = (e as { text: string }).text
+    return { isFilled: true, text: calls.filled }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  // The reply's row gets a Branch button and a badge for the saved branch.
+  const row = await $.ui.mount({ ...REPLY_ROW, surface: 'desktop' })
+  expect((await row.find({ key: 'branches-new' }))?.text).toBe('⎇ Branch')
+  expect((await row.find({ key: 'branches-open' }))?.text).toBe('1 branch →')
+
+  // From the chat, an open pane is closed and opened afresh, so it shows even
+  // where the app's side panel was hidden.
+  await row.press({ key: 'branches-open' })
+  expect(paneCalls).toEqual(['close', 'open'])
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The badge's press above opened the branch.
+  expect(await pane.find({ type: 'Text', text: /Branched after Claude's reply/ })).toBeDefined()
+
+  expect((await pane.find({ type: 'Markdown', text: /shorter/ }))?.text).toBe('Because it is shorter.')
+  expect(await pane.find({ type: 'Text', text: /900 from/ })).toBeDefined()
+
+  for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
+    const other = await $.ui.mount({ ...PANE, surface })
+    expect(await other.find({ text: /Because it is shorter/ })).toBeDefined()
+    await other.unmount()
+    const otherRow = await $.ui.mount({ ...REPLY_ROW, surface })
+    expect((await otherRow.find({ key: 'branches-open' }))?.text).toBe('1 branch →')
+    await otherRow.unmount()
+  }
+
+  await pane.press({ key: 'to-main' })
+  expect(calls.filled).toBe('Because it is shorter.')
+
+  await pane.unmount()
+  await row.unmount()
+})
+
+test('the empty panel says how to start', async $ => {
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ type: 'Text', text: /No branches yet/ })).toBeDefined()
+  await pane.unmount()
+})
