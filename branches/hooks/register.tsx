@@ -48,6 +48,8 @@ async function syncActive($: EngineInterface) {
 
 // The running branch call, so Stop can cut it. Module memory: a reload drops it.
 let stop: AbortController | null = null
+// True while showPane closes and reopens the panel, which isn't the person closing it.
+let isReopening = false
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
 const snippet = (text: string, max = 90) => {
@@ -142,8 +144,13 @@ async function openReply($: EngineInterface, rowId: string) {
  * closed and opened afresh, which seats it as its first open did.
  */
 async function showPane($: EngineInterface, title: string) {
-  if ((await $.ui.panes()).some(p => p.id === PANE)) await $.ui.close({ id: PANE })
-  await $.ui.open({ id: PANE, title, focus: true })
+  isReopening = true
+  try {
+    if ((await $.ui.panes()).some(p => p.id === PANE)) await $.ui.close({ id: PANE })
+    await $.ui.open({ id: PANE, title, focus: true })
+  } finally {
+    isReopening = false
+  }
 }
 
 /** Every branch in the chat, with no reply filter. */
@@ -296,7 +303,7 @@ async function rowControls(
   e: RenderInput<'UserMessage' | 'AssistantMessage'>,
   role: 'user' | 'assistant',
 ) {
-  const { Box, Button } = $.ui.resolve(e)
+  const { Box, Button, Text } = $.ui.resolve(e)
   const rowId = e.requestId
   const text = e.props.text
   const mine = (await read($, list)).filter(b => b.rowId === rowId)
@@ -310,28 +317,26 @@ async function rowControls(
       marginTop="xs"
       justifyContent={role === 'user' ? 'flex-end' : 'flex-start'}
     >
-      {/* An orange ring marks the reply whose branches the panel shows. */}
-      <Box
-        {...(isActive ? { borderStyle: 'round', borderColor: 'claude' } : {})}
-      >
-        {mine.length === 0 ? (
-          <Button
-            key="branches-new"
-            plain
-            dimColor
-            label="⎇"
-            onPress={() => startBranch($, rowId, role, text)}
-          />
-        ) : (
-          // One pill: the reply's branches, and New branch, in the panel.
-          <Button
-            key="branches-open"
-            variant="secondary"
-            label={`⎇ ${mine.length}`}
-            onPress={() => openReply($, rowId)}
-          />
-        )}
-      </Box>
+      {mine.length === 0 ? (
+        <Button
+          key="branches-new"
+          plain
+          dimColor
+          label="⎇"
+          onPress={() => startBranch($, rowId, role, text)}
+        />
+      ) : (
+        // One pill: the reply's branches, and New branch, in the panel. While
+        // the panel shows this reply's branches, its label turns orange: the
+        // pill keeps its size, so nothing around it moves.
+        <Button
+          key="branches-open"
+          variant="secondary"
+          onPress={() => openReply($, rowId)}
+        >
+          <Text {...(isActive ? { color: 'claude' } : {})}>{`⎇ ${mine.length}`}</Text>
+        </Button>
+      )}
     </Box>
   )
 }
@@ -360,11 +365,11 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The person closing the panel clears the ring; the mod's own close and
-  // reopen, to bring a hidden panel back, does not.
+  // Closing the panel clears the highlight; the mod's own close and reopen,
+  // to bring a hidden panel back, does not.
   on('ui.close', async ($, e, next) => {
     const closed = await next(e)
-    if (e.id === PANE && e.origin.kind !== 'plugin') await update($, active, () => null)
+    if (e.id === PANE && !isReopening) await update($, active, () => null)
     return closed
   })
 

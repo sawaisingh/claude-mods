@@ -27,7 +27,7 @@ Clicking the count lists that reply's branches, newest first, with **⎇ New bra
 
 ### A new branch
 
-A new branch opens empty, showing the reply it starts from. The reply whose branches the panel shows gets an orange ring around its ⎇ in the chat.
+A new branch opens empty, showing the reply it starts from. While the panel shows a reply's branches, that reply's **⎇ 2** turns orange in the chat. Closing the panel turns it back; hiding the app's side panel doesn't, since the app doesn't tell mods about that.
 
 ![A new branch waiting for its first question](docs/new-branch.png)
 
