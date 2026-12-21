@@ -11,12 +11,18 @@ const FRAME =
   'Answer only their question below, in text. You have no tools here, and nothing you write ' +
   "reaches the main chat. Don't continue or resume any task from the main conversation.]\n\n"
 
-const EMPTY_VIEW: View = { openId: null, isBusy: false, streaming: '', error: null }
+const EMPTY_VIEW: View = {
+  openId: null,
+  isBusy: false,
+  isSummarizing: false,
+  streaming: '',
+  error: null,
+}
 
 // Change a shape tag when that value's fields change: it declines what an
 // earlier version stored.
 const list = atom({ plugin: 'branches', key: 'list' } as const, [] as Branch[], { shape: 'list-1' })
-const view = atom({ plugin: 'branches', key: 'view' } as const, EMPTY_VIEW, { shape: 'view-2' })
+const view = atom({ plugin: 'branches', key: 'view' } as const, EMPTY_VIEW, { shape: 'view-3' })
 
 // The running branch call, so Stop can cut it. Module memory: a reload drops it.
 let stop: AbortController | null = null
@@ -188,15 +194,50 @@ async function ask($: EngineInterface, id: string, question: string) {
   }
 }
 
-async function sendToMainChat($: EngineInterface, text: string) {
+/**
+ * Puts a short summary of the branch in the main chat's message box, as a
+ * draft written in the person's voice. A small, fast model writes it from the
+ * branch alone; where it can't, the branch's last reply goes in instead.
+ */
+async function sendToMainChat($: EngineInterface, id: string) {
+  const branch = (await read($, list)).find(b => b.id === id)
+  if (!branch || (await read($, view)).isSummarizing) return
+  const lastReply = [...branch.turns].reverse().find(t => t.role === 'assistant')
+  if (!lastReply) return
+
+  await update($, view, v => ({ ...v, isSummarizing: true }))
+  let text = lastReply.text
+  let note: string | null = null
+  try {
+    const transcript = branch.turns
+      .map(t => `${t.role === 'user' ? 'Me' : 'Claude'}: ${t.text}`)
+      .join('\n\n')
+    const r = await $.model.complete({
+      model: 'haiku',
+      prompt:
+        'I had a side conversation with Claude that branched off this reply in my main chat:\n\n' +
+        `"${branch.anchorText}"\n\nThe side conversation:\n\n${transcript}\n\n` +
+        'Write a short message I can paste into the main chat to bring it up to date: what I ' +
+        'asked in the side conversation and what came out of it, in my voice (first person), ' +
+        'starting with "In a side branch". At most four sentences, plain text, no preamble.',
+    })
+    if (r.isAnswered && r.text.trim()) text = r.text.trim()
+    else note = "Couldn't summarize the branch, so its last reply was added instead."
+  } catch {
+    note = "Couldn't summarize the branch, so its last reply was added instead."
+  } finally {
+    await update($, view, v => ({ ...v, isSummarizing: false }))
+  }
+
+  // The draft appearing in the box is the confirmation; only problems get a pop-up.
   const filled = await $.prompt.fill({ text, mode: 'append' })
-  if (filled.isFilled) $.ui.toast('Added to your message box. Nothing was sent.')
-  else
+  if (!filled.isFilled)
     $.ui.toast(
       filled.refusal === 'dialog'
         ? 'Close the open dialog first, then try again.'
         : "Couldn't add it to the message box.",
     )
+  else if (note) $.ui.toast(note)
 }
 
 /** The Branch button and badge under each message. */
@@ -430,8 +471,8 @@ export const register: Register = on => {
             <Button
               key="to-main"
               variant="primary"
-              label="Send to main chat"
-              onPress={() => sendToMainChat($, lastReply.text)}
+              label={v.isSummarizing ? 'Summarizing…' : 'Send summary to main chat'}
+              onPress={() => sendToMainChat($, branch.id)}
             />
           )}
         </Box>

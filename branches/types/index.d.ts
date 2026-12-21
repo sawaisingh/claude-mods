@@ -18,6 +18,7 @@ export type Branch = {
 export type View = {
   openId: string | null
   isBusy: boolean
+  isSummarizing: boolean
   streaming: string
   error: string | null
 }

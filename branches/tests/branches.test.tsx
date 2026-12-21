@@ -66,6 +66,14 @@ test("a saved branch: badge, its turns, tokens, and send to the message box", as
     value: [{ id: 'branches', title: 'Branch', isShown: true, isFocused: false, isPlaced: true }],
   }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('model.complete', () => ({
+    value: {
+      isAnswered: true,
+      text: 'In a side branch I asked why; shorter won.',
+      model: 'haiku',
+      usage: { input_tokens: 50, output_tokens: 12, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    },
+  }))
   on('prompt.fill', (_, e) => {
     calls.filled = (e as { text: string }).text
     return { isFilled: true, text: calls.filled }
@@ -100,7 +108,7 @@ test("a saved branch: badge, its turns, tokens, and send to the message box", as
   }
 
   await pane.press({ key: 'to-main' })
-  expect(calls.filled).toBe('Because it is shorter.')
+  expect(calls.filled).toBe('In a side branch I asked why; shorter won.')
 
   await pane.unmount()
   await row.unmount()
