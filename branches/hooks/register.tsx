@@ -50,10 +50,6 @@ async function syncActive($: EngineInterface) {
 let stop: AbortController | null = null
 // True while showPane closes and reopens the panel, which isn't the person closing it.
 let isReopening = false
-// Temporary: every close the mod hears, for /branches-debug.
-const closesHeard: string[] = []
-// Temporary: each change in how the panel is drawn (its seat), for /branches-debug.
-const seatsSeen: string[] = []
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
 const snippet = (text: string, max = 90) => {
@@ -363,11 +359,6 @@ export const register: Register = on => {
       name: 'branches',
       description: 'Open the branches panel for this chat',
     })
-    // Temporary: what the mod hears when the panel closes.
-    await $.command.register({
-      name: 'branches-debug',
-      description: 'Show what the branches mod knows about its panel',
-    })
     const stored = await $.store.get(await storeKey($))
     if (Array.isArray(stored)) await update($, list, () => stored as Branch[])
 
@@ -375,24 +366,12 @@ export const register: Register = on => {
   })
 
   // Closing the panel clears the highlight; the mod's own close and reopen,
-  // to bring a hidden panel back, does not.
+  // to bring a hidden panel back, does not. Hiding the app's side panel
+  // raises nothing a mod hears, so the highlight stays then.
   on('ui.close', async ($, e, next) => {
-    closesHeard.push(`${new Date().toISOString().slice(11, 19)} ${e.id} ${e.origin.kind}${isReopening ? ' (reopen)' : ''}`)
     const closed = await next(e)
     if (e.id === PANE && !isReopening) await update($, active, () => null)
     return closed
-  })
-
-  on('command.run', { command: 'branches-debug' }, async $ => {
-    const panes = await $.ui.panes()
-    return {
-      text: [
-        `Panes the app reports: ${JSON.stringify(panes)}`,
-        `Highlighted reply: ${(await read($, active)) ?? 'none'}`,
-        `Closes heard: ${closesHeard.length ? closesHeard.join(', ') : 'none'}`,
-        `Panel drawn as: ${seatsSeen.length ? seatsSeen.join(', ') : 'never'}`,
-      ].join('\n'),
-    }
   })
 
   on('command.run', { command: 'branches' }, async $ => {
@@ -417,9 +396,6 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const seat = `${e.surface}/${e.props.placement}`
-    if (!seatsSeen.length || !seatsSeen[seatsSeen.length - 1]!.endsWith(seat))
-      seatsSeen.push(`${new Date().toISOString().slice(11, 19)} ${seat}`)
     const { Box, Button, Text, Markdown, Input } = $.ui.resolve(e)
     const all = await read($, list)
     const v = await read($, view)
