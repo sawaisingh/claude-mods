@@ -1,9 +1,25 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, ModelCompleteResult, Register, RenderInput } from 'claude-code'
+import type {
+  EngineInterface,
+  ModelCompleteResult,
+  Register,
+  RenderInput,
+  RenderSurface,
+} from 'claude-code'
 
 import type { Branch, Turn, View } from '../types'
 
 const PANE = 'branches'
+
+// See-through black, so the panel reads a shade darker than the chat in light
+// and dark mode alike, and a bubble a shade darker again on top of it.
+const PANE_BG = '#00000009'
+const BUBBLE_BG = '#0000000f'
+
+// Raw see-through colours are for the desktop app; elsewhere the pane keeps
+// its own look. The surface last drawn on says where the panel will show.
+let lastSurface: RenderSurface | null = null
+const paneLook = () => (lastSurface === 'desktop' ? { backgroundColor: PANE_BG } : {})
 // Sent ahead of a branch's first question (never shown or stored), so the
 // model answers the question instead of carrying on with the main chat's task.
 const FRAME =
@@ -120,13 +136,13 @@ async function openReply($: EngineInterface, rowId: string) {
  */
 async function showPane($: EngineInterface, title: string) {
   if ((await $.ui.panes()).some(p => p.id === PANE)) await $.ui.close({ id: PANE })
-  await $.ui.open({ id: PANE, title, focus: true })
+  await $.ui.open({ id: PANE, title, focus: true, ...paneLook() })
 }
 
 /** Every branch in the chat, with no reply filter. */
 async function openAll($: EngineInterface) {
   await update($, view, () => ({ ...EMPTY_VIEW }))
-  await $.ui.open({ id: PANE, title: 'Branches' })
+  await $.ui.open({ id: PANE, title: 'Branches', ...paneLook() })
 }
 
 /** `reveal`: the press came from the chat, so bring the panel into view. */
@@ -134,7 +150,7 @@ async function openBranch($: EngineInterface, id: string | null, reveal = false)
   await update($, view, v => ({ ...EMPTY_VIEW, openId: id, rowFilter: v.rowFilter }))
   const title = id ? 'Branch' : 'Branches'
   if (reveal) await showPane($, title)
-  else await $.ui.open({ id: PANE, title })
+  else await $.ui.open({ id: PANE, title, ...paneLook() })
 }
 
 async function deleteBranch($: EngineInterface, id: string) {
@@ -270,7 +286,8 @@ async function rowControls(
   e: RenderInput<'UserMessage' | 'AssistantMessage'>,
   role: 'user' | 'assistant',
 ) {
-  const { Box, Button, Text } = $.ui.resolve(e)
+  const { Box, Button } = $.ui.resolve(e)
+  lastSurface = e.surface
   const rowId = e.requestId
   const text = e.props.text
   const mine = (await read($, list)).filter(b => b.rowId === rowId)
@@ -480,8 +497,14 @@ export const register: Register = on => {
           turn.role === 'user' ? (
             // Your messages: right-aligned bubbles, as in the main chat.
             <Box key={`turn-${i}`} justifyContent="flex-end" marginLeft="lg">
-              <Box backgroundColor="promptBorder" paddingX="md" paddingY="sm">
-                <Text>{turn.text}</Text>
+              <Box
+                paddingX="md"
+                paddingY="sm"
+                {...(e.surface === 'desktop'
+                  ? { backgroundColor: BUBBLE_BG, borderStyle: 'round', borderColor: 'transparent' }
+                  : { backgroundColor: 'promptBorder' })}
+              >
+                <Text size="body">{turn.text}</Text>
               </Box>
             </Box>
           ) : (
