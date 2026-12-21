@@ -21,11 +21,11 @@ The reply the panel's branch comes from has its count in orange in the main chat
 
 ![Under each reply: ⎇ to start a branch, or ⎇ 2 once a reply has branches](docs/branch-pill.png)
 
-### One reply's branches
+### All branches
 
-Clicking the count lists that reply's branches, newest first, with **⎇ New branch** to start another.
+Clicking a count lists that reply's branches, with **⎇ New branch** to start another. **All branches**, or `/branches`, lists every branch in the chat, newest first.
 
-![A reply's branches listed in the panel, with New branch](docs/reply-branches.png)
+![Every branch in the chat listed in the panel](docs/all-branches.png)
 
 ### A new branch
 

@@ -18,9 +18,9 @@ Under each reply, ⎇ starts a branch; once a reply has branches it shows the co
 
 ![Under each reply: ⎇ to start a branch, or ⎇ 2 once a reply has branches](branches/docs/branch-pill.png)
 
-Clicking the count lists that reply's branches, newest first, with **⎇ New branch** to start another:
+Every branch in the chat, newest first, from **All branches** or `/branches`:
 
-![A reply's branches listed in the panel, with New branch](branches/docs/reply-branches.png)
+![Every branch in the chat listed in the panel](branches/docs/all-branches.png)
 
 A new branch, ready for its first question:
 
