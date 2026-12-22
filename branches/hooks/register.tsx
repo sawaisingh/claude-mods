@@ -102,7 +102,7 @@ async function startBranch(
     return
   }
 
-  await addBranch($, { rowId, anchorId, anchorRole: role, anchorText: snippet(text, 200) })
+  await addBranch($, { rowId, anchorId, anchorRole: role, anchorText: text.trim() })
 }
 
 type Anchor = Pick<Branch, 'rowId' | 'anchorId' | 'anchorRole' | 'anchorText'>
@@ -131,7 +131,13 @@ async function branchAgain($: EngineInterface, rowId: string) {
 }
 
 /** The panel listing one reply's branches, from that reply's control. */
-async function openReply($: EngineInterface, rowId: string) {
+async function openReply($: EngineInterface, rowId: string, text: string) {
+  // Versions before 1.10 kept only the reply's first 200 characters.
+  const full = text.trim()
+  if ((await read($, list)).some(b => b.rowId === rowId && b.anchorText !== full)) {
+    await update($, list, all => all.map(b => (b.rowId === rowId ? { ...b, anchorText: full } : b)))
+    await save($)
+  }
   await update($, view, () => ({ ...EMPTY_VIEW, rowFilter: rowId }))
   await syncActive($)
   await showPane($, 'Branches')
@@ -273,7 +279,7 @@ async function sendToMainChat($: EngineInterface, id: string) {
       model: 'haiku',
       prompt:
         'I had a side conversation with Claude that branched off this reply in my main chat:\n\n' +
-        `"${branch.anchorText}"\n\nThe side conversation:\n\n${transcript}\n\n` +
+        `"${snippet(branch.anchorText, 200)}"\n\nThe side conversation:\n\n${transcript}\n\n` +
         'Write a short message I can paste into the main chat to bring it up to date: what I ' +
         'asked in the side conversation and what came out of it, in my voice (first person), ' +
         'starting with "In a side branch". At most four sentences, plain text, no preamble.',
@@ -332,7 +338,7 @@ async function rowControls(
         <Button
           key="branches-open"
           variant="secondary"
-          onPress={() => openReply($, rowId)}
+          onPress={() => openReply($, rowId, text)}
         >
           <Text {...(isActive ? { color: 'claude' } : {})}>{`⎇ ${mine.length}`}</Text>
         </Button>
@@ -511,7 +517,7 @@ export const register: Register = on => {
               ? 'Branched after your message:'
               : "Branched after Claude's reply:"}
           </Text>
-          <Text>{branch.anchorText}</Text>
+          <Markdown key="anchor" text={branch.anchorText} />
         </Box>
 
         {branch.turns.length === 0 && !v.isBusy && (

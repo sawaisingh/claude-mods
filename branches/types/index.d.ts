@@ -9,6 +9,7 @@ export type Branch = {
   /** The history ID the model call stops at. */
   anchorId: string
   anchorRole: 'user' | 'assistant'
+  /** The whole message branched from, as Markdown. */
   anchorText: string
   turns: Turn[]
   tokens: Tokens

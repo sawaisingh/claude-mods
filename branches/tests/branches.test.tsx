@@ -14,11 +14,14 @@ const PANE = {
   },
 } as const
 
+// Longer than the 200 characters earlier versions kept.
+const REPLY = `Here is the plan.\n\n${'It has several steps. '.repeat(15)}\n\nThat is the end.`
+
 const REPLY_ROW = {
   plugin: 'branches',
   component: 'AssistantMessage',
   requestId: 'msg_abc-t0',
-  props: { text: 'Here is the plan.', isFirstOfReply: true },
+  props: { text: REPLY, isFirstOfReply: true },
 } as const
 
 const SAVED = [
@@ -27,7 +30,8 @@ const SAVED = [
     rowId: 'msg_abc-t0',
     anchorId: 'a-1',
     anchorRole: 'assistant',
-    anchorText: 'Here is the plan.',
+    // As an earlier version saved it: cut short.
+    anchorText: 'Here is the plan. It has several…',
     turns: [
       { role: 'user', text: 'Why this one?' },
       { role: 'assistant', text: 'Because it is shorter.' },
@@ -100,6 +104,9 @@ test("a saved branch: badge, its turns, tokens, and send to the message box", as
   expect(await pane.find({ key: 'new-branch' })).toBeDefined()
   await pane.press({ key: 'open-b1' })
   expect(await pane.find({ type: 'Text', text: /Branched after Claude's reply/ })).toBeDefined()
+
+  // The reply branched from shows whole, even on a branch saved cut short.
+  expect((await pane.find({ key: 'anchor' }))?.text).toBe(REPLY)
 
   expect((await pane.find({ type: 'Markdown', text: /shorter/ }))?.text).toBe('Because it is shorter.')
   expect(await pane.find({ type: 'Text', text: /900 from/ })).toBeDefined()
